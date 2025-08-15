@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Funny Relationship Quiz — Fixed</title>
+<style>
+  :root { --card-w: 520px; --accent: #ff9aa2; }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    background: linear-gradient(135deg,#ffeef6,#e8f7ff);
+  }
+
+  .container{
+    width:min(94%,var(--card-w));
+    background:#fff;border-radius:14px;padding:22px;text-align:center;
+    box-shadow: 0 16px 40px rgba(16,24,40,0.12);
+  }
+
+  h1{ margin:0 0 8px; font-size:20px; color:#222; }
+
+  .q-card{
+    margin-top:12px; border-radius:12px; padding:18px; min-height:120px;
+    display:flex; flex-direction:column; justify-content:center; align-items:center;
+    animation:cardIn .32s ease;
+  }
+  .question{ font-size:18px; font-weight:700; color:#1f1f1f; margin-bottom:12px; }
+
+  .opts{ width:100%; display:grid; gap:10px; }
+  .opt{
+    background:linear-gradient(90deg,#ffdede,#ffbdbd);
+    padding:10px 12px; border-radius:10px; cursor:pointer; font-weight:800;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.06);
+    transition: transform .12s, box-shadow .12s, background .12s;
+    user-select:none;
+  }
+  .opt:hover{ transform: translateY(-4px); box-shadow: 0 18px 38px rgba(0,0,0,0.10); }
+  .num-wrap{ display:flex; gap:8px; justify-content:center; align-items:center; margin-top:8px; width:100%; }
+  .num-input{
+    width:160px; padding:10px 12px; border-radius:10px; border:2px solid #e6e6e6; font-size:16px; text-align:center;
+  }
+  .num-input:focus{ outline:none; border-color:#8ac0ff; box-shadow: 0 8px 18px rgba(66,133,244,0.12); }
+
+  .submit-num{
+    background: linear-gradient(90deg,#ffd2b3,#ffb86b); padding:10px 12px; border-radius:10px; cursor:pointer;
+    font-weight:800; box-shadow: 0 8px 24px rgba(0,0,0,0.06);
+  }
+  .submit-num:hover{ transform: translateY(-3px); }
+
+  /* Result box (large) */
+  .result {
+    margin-top:14px;
+    width:min(96%,620px);
+    margin-left:auto; margin-right:auto;
+    border-radius:16px;
+    padding:48px 28px;
+    font-weight:900;
+    font-size:36px;
+    line-height:1.05;
+    display:none;
+    transform-origin:center;
+    -webkit-text-stroke:1px #000; /* outline */
+    text-shadow:
+      -1px -1px 0 #000,
+       1px -1px 0 #000,
+      -1px  1px 0 #000,
+       1px  1px 0 #000;
+    color:white;
+  }
+  .result .small-count{ font-size:0.55em; font-weight:800; margin-left:10px; vertical-align:middle; display:inline-block; }
+  .result-note{ margin-top:18px; font-size:16px; font-weight:700; color:inherit; -webkit-text-stroke:0px; text-shadow:none; opacity:.95; }
+
+  @keyframes cardIn { from {opacity:0; transform: translateY(6px) scale(.995)} to {opacity:1; transform:none} }
+  @keyframes showBox { from {opacity:0; transform: scale(.92)} to {opacity:1; transform: scale(1)} }
+
+  /* responsive */
+  @media (max-width:480px){
+    .result{ font-size:28px; padding:34px 18px; }
+    .num-input{ width:120px; }
+  }
+
+  /* confetti canvas sits on top */
+  canvas#confetti-canvas{ position:fixed; left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:9999; }
+</style>
+</head>
+<body>
+
+<div class="container" id="app">
+  <h1>Funny Relationship Quiz</h1>
+
+  <div class="q-card" id="qcard">
+    <div class="question" id="questionText"></div>
+    <div class="opts" id="opts"></div>
+  </div>
+</div>
+
+<div class="result" id="resultBox" role="status" aria-live="polite">
+  <div id="resultMain"></div>
+  <div class="result-note">Send a Screenshot to the sender to know your personality</div>
+</div>
+
+<canvas id="confetti-canvas"></canvas>
+
+<script>
+/* === Data: light-hearted relationship questions === */
+const questions = [
+  { q: "1. How do you greet your crush?", o: ["With a big smile","Hide behind something","Send a meme","Act super casual"] },
+  { q: "2. If your friend forgets your birthday, you...", o: ["Forgive immediately","Dramatic sulk","Plan a funny revenge","Post a passive story"] },
+  { q: "3. In an argument, you usually...", o: ["Get dramatic","Stay calm","Make a joke","Walk away"] },
+  { q: "4. How do you show affection?", o: ["Gifts","Food","Memes","Virtual hugs"] },
+  { q: "5. If your crush texts 'Hey', you reply...", o: ["With excitement","Wait 10 min","Send one emoji","Overthink for 30 min"] },
+  { q: "6. You find out your friend is dating your ex. You...", o: ["Say congrats","Spy (softly)","Laugh it off","Talk it out"] },
+  { q: "7. In a group chat you are usually...", o: ["The meme dealer","Silent reader","The arguer","The peacemaker"] },
+  { q: "8. How long can you go without talking to your favorite person?", o: ["A day","A week","A month","Forever?"] },
+  /* Q9: Are you still a virgin? YES -> BLUE box immediately; NO -> show Q10 numeric */
+  { q: "9. Are you still a virgin?", o: ["Yes","No"] },
+  /* Q10: numeric input */
+  { q: "10. What's your body count? (enter a number)", o: "number" }
+];
+
+/* utils */
+function shuffle(arr){ const a = arr.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]] } return a; }
+function randomPastel(){ const r=Math.floor(Math.random()*56)+200; const g=Math.floor(Math.random()*56)+200; const b=Math.floor(Math.random()*56)+200; return `rgb(${r},${g},${b})`; }
+
+/* DOM refs */
+const qcard = document.getElementById('qcard');
+const qText = document.getElementById('questionText');
+const opts = document.getElementById('opts');
+const resultBox = document.getElementById('resultBox');
+const resultMain = document.getElementById('resultMain');
+const app = document.getElementById('app');
+
+let idx = 0;              // current question index
+let virginAnswer = null;  // "Yes"/"No"
+
+/* show question i */
+function showQuestion(i){
+  if(i < 0 || i >= questions.length) return;
+  idx = i;
+  const item = questions[i];
+  // random pastel background each time
+  qcard.style.background = `linear-gradient(180deg, ${randomPastel()}, #ffffff)`;
+  qText.textContent = item.q;
+  opts.innerHTML = '';
+
+  if(item.o === 'number'){
+    // numeric Q10
+    const wrap = document.createElement('div'); wrap.className = 'num-wrap';
+    const input = document.createElement('input'); input.className = 'num-input';
+    input.type = 'number'; input.min = '0'; input.placeholder = 'Enter number';
+    input.addEventListener('keyup', (e)=>{ if(e.key === 'Enter') submitBodyCount(input.value); });
+    // autofocus
+    setTimeout(()=>input.focus(), 30);
+
+    const submitBtn = document.createElement('div'); submitBtn.className = 'submit-num'; submitBtn.textContent = 'Submit';
+    submitBtn.addEventListener('click', ()=> submitBodyCount(input.value) );
+
+    wrap.appendChild(input); opts.appendChild(wrap); opts.appendChild(submitBtn);
+    return;
+  }
+
+  // normal options (shuffle for first 8 questions; we can shuffle Q9's 2 options too)
+  const optionList = (i <= 8) ? shuffle(item.o) : item.o.slice();
+  optionList.forEach(optText=>{
+    const d = document.createElement('div'); d.className='opt'; d.textContent = optText;
+    d.addEventListener('click', ()=> handleOption(optText, i) );
+    opts.appendChild(d);
+  });
+}
+
+/* handle clicking option for question i */
+function handleOption(choice, questionIndex){
+  // Q9 logic (index 8)
+  if(questionIndex === 8){
+    virginAnswer = choice;
+    if(choice === 'Yes'){
+      // YES -> Blue box immediately
+      showBlueBox();
+      return;
+    } else {
+      // NO -> go to numeric Q10
+      showQuestion(9);
+      return;
+    }
+  }
+
+  // Normal flow for questions 0..7: advance to next question
+  const next = questionIndex + 1;
+  if(next < questions.length) showQuestion(next);
+}
+
+/* submit numeric body count */
+function submitBodyCount(value){
+  const n = Number(value);
+  if(!Number.isFinite(n) || n < 0){
+    alert("Please enter a valid non-negative number.");
+    return;
+  }
+  showRedBox(n);
+}
+
+/* show blue box (Yes from Q9) */
+function showBlueBox(){
+  app.style.display = 'none';
+  resultBox.style.display = 'block';
+  resultBox.style.background = 'blue';
+  resultMain.innerHTML = `<span style="color:white; -webkit-text-stroke:1px #000;">Blue Box</span>`;
+  // reveal animation
+  resultBox.style.animation = 'showBox .45s cubic-bezier(.2,.9,.35,1) forwards';
+  startConfetti(5000, 'blue'); // confetti for 5s
+}
+
+/* show red box (No -> Q10 submitted) */
+function showRedBox(count){
+  app.style.display = 'none';
+  resultBox.style.display = 'block';
+  // compute smooth gradient-like red (0 -> light pink; 10+ -> deep red)
+  const capped = Math.min(Math.max(Math.round(count),0),10);
+  // interpolate between light pink rgb(255,230,230) and deep red rgb(170,20,20)
+  const mix = capped / 10;
+  const r = Math.round(255*(1-mix) + 170*mix);
+  const g = Math.round(230*(1-mix) + 20*mix);
+  const b = Math.round(230*(1-mix) + 20*mix);
+  resultBox.style.background = `rgb(${r},${g},${b})`;
+
+  // main text: "Red Box (n)" with smaller n
+  resultMain.innerHTML = `<span style="color:yellow; -webkit-text-stroke:1px #000;">
+    Red Box <span class="small-count" style="font-size:0.55em; color:yellow; -webkit-text-stroke:1px #000">(${count})</span>
+  </span>`;
+
+  resultBox.style.animation = 'showBox .45s cubic-bezier(.2,.9,.35,1) forwards';
+  startConfetti(5000, 'red');
+}
+
+/* === CONFETTI: simple canvas implementation, continuous fall for `duration` ms === */
+function startConfetti(duration = 5000, theme = 'rainbow'){
+  const canvas = document.getElementById('confetti-canvas');
+  const ctx = canvas.getContext('2d');
+  let w = canvas.width = window.innerWidth;
+  let h = canvas.height = window.innerHeight;
+  window.addEventListener('resize', ()=>{ w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; });
+
+  const colorsRainbow = [
+    '#ff4d4d','#ff944d','#ffd24d','#d4ff4d','#4dffb6','#4dd2ff','#6e4dff','#ff4dbe'
+  ];
+  const colorsRed = ['#ffcccc','#ff9999','#ff6666','#ff3333','#ff1a1a','#cc0000'];
+  const colorsBlue = ['#cfeaff','#9fddff','#66cfff','#33b6ff','#0099ff','#0066cc'];
+
+  function colorPicker(){
+    if(theme === 'red') return colorsRed[Math.floor(Math.random()*colorsRed.length)];
+    if(theme === 'blue') return colorsBlue[Math.floor(Math.random()*colorsBlue.length)];
+    return colorsRainbow[Math.floor(Math.random()*colorsRainbow.length)];
+  }
+
+  let particles = [];
+  const maxParticles = 160;
+
+  function spawnParticle(){
+    const x = Math.random()*w;
+    const y = -10 - Math.random()*h*0.2;
+    const size = (Math.random()*6) + 4;
+    const speed = 1 + Math.random()*3;
+    const angle = Math.random()*Math.PI*2;
+    const tilt = Math.random()*15;
+    return {
+      x,y,size,speed,angle,tilt,tiltAngle:Math.random()*Math.PI,
+      color: colorPicker(),
+      wobble: (Math.random()*0.02)+0.01,
+      rotation: Math.random()*360
+    };
+  }
+
+  for(let i=0;i<Math.min(40,maxParticles);i++) particles.push(spawnParticle());
+
+  let running = true;
+  const startTime = Date.now();
+  let last = Date.now();
+
+  function update(){
+    const now = Date.now();
+    const dt = (now-last)/16.666; // approx frames
+    last = now;
+
+    // keep spawning while within duration and under maxParticles
+    if(Date.now() - startTime < duration){
+      const toSpawn = Math.min(4, Math.max(0, Math.floor((maxParticles - particles.length) * 0.02)));
+      for(let i=0;i<toSpawn;i++){
+        particles.push(spawnParticle());
+      }
+    }
+
+    // update particles
+    for(let p of particles){
+      p.tiltAngle += p.wobble * dt * 2;
+      p.x += Math.sin(p.angle) * p.speed * dt * 0.6;
+      p.y += Math.cos(p.angle) * p.speed * dt * 0.9 + 1.6 * dt;
+      p.tilt = Math.sin(p.tiltAngle) * 12;
+      p.rotation += (p.speed*dt)*2;
+    }
+
+    // remove particles that are out of screen (if after duration)
+    if(Date.now() - startTime >= duration){
+      particles = particles.filter(p => p.y < h + 50);
+      if(particles.length === 0) running = false;
+    } else {
+      // recycle particles that go out (keep continuous)
+      for(let i=particles.length-1;i>=0;i--){
+        const p = particles[i];
+        if(p.y > h + 60 || p.x < -60 || p.x > w + 60){
+          // replace with new one near top
+          particles[i] = spawnParticle();
+        }
+      }
+    }
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,w,h);
+    for(let p of particles){
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rotation * Math.PI/180);
+      // draw small rectangle to simulate confetti
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size/2 + p.tilt, -p.size/2, p.size, p.size*0.6);
+      ctx.restore();
+    }
+  }
+
+  function loop(){
+    if(!running) { ctx.clearRect(0,0,w,h); return; }
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+}
+
+/* start the quiz */
+showQuestion(0);
+
+</script>
+</body>
+</html>
+
